@@ -20,4 +20,4 @@ Start Time Trial begins a solo run. Stay on the circuit through all 30 gates to 
 Use Settings to change Low, Balanced or High detail, render scale, blur, ghost, camera, audio and the FPS counter. Try Low and a smaller render scale on slower devices.
 
 ## Download and run
-Download this repository as a ZIP and extract all files. On Windows double-click Play Sunbreak.cmd, or open index.html in a WebGL 2 browser such as Microsoft Edge. Solo play works offline. Online Duel needs internet access. Keep the five texture scripts alongside index.html. The page contains the unminified game source and shaders. No package install or build server is needed.
+[Download the game ZIP](https://7f8jctbc7f-code.github.io/sunbreak/download.html) and extract all files. On Windows double-click Play Sunbreak.cmd, or open index.html in a WebGL 2 browser such as Microsoft Edge. Solo play works offline. Online Duel needs internet access. Keep the five texture scripts alongside index.html. The page contains the unminified game source and shaders. No package install or build server is needed.
