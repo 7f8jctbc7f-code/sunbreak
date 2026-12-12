@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sunbreak • U9 Xtreme</title>
+<title>Sunbreak • U9 Xtreme | Online Duel</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0b101b;color:#fff;font: 500 clamp(14px,1.25vw,24px) "Segoe UI",sans-serif;overflow:hidden;user-select:none}
 canvas,#screen,#shade{position:fixed;inset:0;width:100%;height:100%}#hud,#shade{pointer-events:none}
@@ -1066,7 +1066,7 @@ async function makeLink(d){
  d.publish=async msg=>{
    if(!d.sub||socket.readyState!==1||socket.bufferedAmount>32768)return;
    let iv=crypto.getRandomValues(new Uint8Array(12));
-   let raw=utf.encode(JSON.stringify([role,d.id,++d.seq,msg]));
+   let raw=utf.encode(JSON.stringify([role,d.id,++d.seq,msg,d.peer]));
    let data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,raw);
    if(session===d||msg[0]==='bye')packet(48,[...str(topic+role),...iv,...new Uint8Array(data)])
  };
@@ -1090,7 +1090,8 @@ async function makeLink(d){
        if(decoder.decode(data.slice(2,end))!==topic+other)continue;
        crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(end,end+12)},key,data.slice(end+12)).then(plain=>{
          if(session!==d)return;
-         const [side,id,seq,msg]=JSON.parse(decoder.decode(plain));
+         const [side,id,seq,msg,target]=JSON.parse(decoder.decode(plain));
+         if(target&&target!==d.id)return;
          if(side!==other||!Number.isSafeInteger(seq)||seq<=d.received||!Array.isArray(msg)||!(/^[a-f0-9]{16}$/).test(id)||d.peer&&id!==d.peer)return;
          d.received=seq;
          if(!d.peer){d.peer=id;d.beat();lobby(d);direct(d)}
@@ -1107,8 +1108,8 @@ async function direct(d){
  try{
   const pc=d.pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]});
   const dc=d.dc=pc.createDataChannel('duel',{negotiated:true,id:1,ordered:true});
-  dc.onopen=()=>{if(d===session){d.direct=true;lobby(d)}};
-  dc.onclose=()=>{d.direct=false;if(session===d&&!d.sub)endDuel('Connection lost.')};
+  dc.onopen=()=>{if(d===session){d.direct=true;d.beat();lobby(d)}};
+  dc.onclose=()=>{d.direct=false;if(session===d){if(!d.sub)endDuel('Connection lost.');else lobby(d)}};
   dc.onmessage=e=>{
     if(session!==d||typeof e.data!=='string'||e.data.length>1024)return;
     try{let msg=JSON.parse(e.data);if(Array.isArray(msg)){d.last=performance.now();receive(d,msg)}}catch{}
@@ -1157,6 +1158,10 @@ function onlineMenu(code='',error=''){
  };
  $('invite').onkeydown=e=>{if(e.key==='Enter'){$('join').click();e.stopPropagation()}}
 }
+addEventListener('hashchange',()=>{
+ const code=roomCode(location.hash);
+ if(code&&!session&&state!=='race'){onlineMenu(code);history.replaceState(null,'',location.href.split('#')[0])}
+});
 function startRoom(host,code){
  if(session)return;
  unlock();const now=performance.now();
@@ -1170,7 +1175,7 @@ function startRoom(host,code){
  d.timer=setInterval(()=>{
   if(session!==d)return;
   const now=performance.now();
-  if(!d.sub&&!d.direct&&now-d.started>12000||d.peer&&now-d.last>14000||!d.peer&&now-d.started>600000)return endDuel('Room timed out. Create a fresh invite to retry.');
+  if(!d.sub&&!d.direct&&now-d.started>12000||!d.host&&!d.peer&&now-d.started>30000||d.peer&&now-d.last>14000||!d.peer&&now-d.started>600000)return endDuel('Room timed out. Create a fresh invite to retry.');
   d.beat()
  },850);
  lobby(d);makeLink(d).catch(()=>{if(session===d)endDuel('Could not open this room. Use a current browser and try again.')})
@@ -1190,7 +1195,7 @@ function lobby(d){
  let format=t=>t>=999?'DNF':fmt(t);
  duelPage(title,(final?'<div class="record">Your time<b>'+format(d.result)+'</b></div><div class="record">Rival time<b>'+format(d.theirs)+'</b></div><p class="hint">Times include penalties. Your penalty was '+d.penalty+' s.</p>':'')+
  '<div class="drivers"><span style="color:'+(d.host?'#ff7266':'#62d8ff')+'">YOU &nbsp; / &nbsp; '+(d.host?'RED':'BLUE')+'</span><span>'+(d.otherReady?'RIVAL READY':'RIVAL CONNECTED')+'</span></div>'+
- '<p class="hint">'+(d.direct?'Direct connection':'Encrypted relay')+' &nbsp; · &nbsp; '+Math.round(d.lag*2)+' ms &nbsp; · &nbsp; No contact<br>Both drivers must be ready. The race cannot pause.</p>'+
+ '<p class="hint">'+(d.direct?'Direct connection':'Encrypted relay')+' &nbsp; · &nbsp; <span id="latency">'+Math.round(d.lag*2)+' ms</span> &nbsp; · &nbsp; No contact<br>Both drivers must be ready. The race cannot pause.</p>'+
  '<button id="ready" class="primary" '+(d.ready?'disabled':'')+'>'+(d.ready?'WAITING FOR RIVAL':final?'REMATCH':'READY')+'</button>');
  $('ready').onclick=()=>{unlock();d.ready=true;lobby(d);d.beat();tryStart(d)}
 }
@@ -1213,7 +1218,10 @@ function startRace(d,delay){
 function receive(d,m){
  const [type,n,a,b,c,f]=m;
  if(type==='bye')return endDuel('The other driver left.');
- if(type==='pong'&&Number.isFinite(n))d.lag=min(800,max(0,(performance.now()-n)/2));
+ if(type==='pong'&&Number.isFinite(n)){
+   d.lag=min(800,max(0,(performance.now()-n)/2));
+   if(!d.racing&&$('latency'))$('latency').textContent=Math.round(d.lag*2)+' ms'
+ }
  if(type==='sync'){
   if(!Number.isFinite(b))return;
   sendRace(d,['pong',b]);
@@ -1245,18 +1253,18 @@ function duelStep(d,dt,controls){
  // Use wall time so tab throttling never improves a finish.
  acc+=min(dt,d.elapsed);
  if(!a.t)a.t=.000001;
- let done=false;
+ let done=false,extra=0;
  while(acc>=h&&!done){
    a.invalid=false;
-   step(a,...controls,(car,t)=>{done=true;if(car.gate!==gates)d.bad=true});
-   if(abs(a.x)>8.1&&!d.out){d.penalty+=3;noticeTime=2}
+   step(a,...controls,(car,t)=>{done=true;extra=car.t-t;if(car.gate!==gates||car.invalid&&abs(car.x)<=8.1)d.bad=true});
+   if(abs(a.x)>8.1&&!d.out){d.penalty=min(600,d.penalty+3);noticeTime=2}
    d.out=abs(a.x)>(d.out?7.85:8.1);
    if(a.invalid&&!d.out)d.bad=true;
    a.invalid=false;acc-=h;noticeTime-=h
  }
  a.t=d.elapsed;
  if(done||d.elapsed>=d.expire){
-   d.result=done&&!d.bad?Math.round((d.elapsed-max(0,acc)+d.penalty)*1000)/1000:999;
+   d.result=done&&!d.bad?Math.round((d.elapsed-max(0,acc)-extra+d.penalty)*1000)/1000:999;
    if(done)a.s=lengthM-.01;a.v=a.throttle=a.brake=0;a.lap=1;
    d.beat();checkEnd(d)
  }
@@ -1290,14 +1298,14 @@ function duelHUD(a,w,H,X,Y,z){
 }
 function cabinView(a,w,H){
  ui.save();
- let y=H*.73;
+ let y=H-222;
  const gradient=ui.createLinearGradient(0,y-20,0,H);
  gradient.addColorStop(0,'#494953');gradient.addColorStop(.17,'#171a22');gradient.addColorStop(1,'#060810');
  ui.fillStyle=gradient;ui.beginPath();ui.moveTo(0,y+16);ui.quadraticCurveTo(w*.4,y-44,w,y+12);ui.lineTo(w,H);ui.lineTo(0,H);ui.fill();
  rect(0,y+38,w,4,'#bc1727');rect(w*.5-146,y+5,292,128,'#070b13');
  textAt(Math.round(a.v*3.6),w*.5,y+65,58,white,'center',true);textAt('KM/H    •    D',w*.5,y+88,14,warm,'center');
  for(let j=0;j<24;j++)rect(w*.5-108+j*9,y+103,7,6,j<a.v/3.6?'#50eaff':'#2c323a');
- ui.save();ui.translate(w/2,H+83);ui.rotate(a.steer*.9);
+ ui.save();ui.translate(w/2,H+174);ui.rotate(a.steer*.9);
  dial(0,0,253,0,TAU,'#090b10',43);dial(0,0,255,0,TAU,'#20212a',29);dial(0,0,253,-1.61,-1.53,'#f22f3a',40);ui.restore();
  rect(w/2-168,14,336,98,'#090b11');ui.translate(w/2+160,22);ui.scale(-1,1);ui.drawImage(mirrorImage,0,0);ui.restore()
 }
@@ -1374,7 +1382,7 @@ function showMenu(next,index=0){
  }else{
  html='<div class="eyebrow">SUNBREAK</div><h2>CONTROLS</h2><table><tr><th>ACTION</th><th>KEYBOARD</th><th>XBOX</th></tr>'+
  [['Steer','A D / ← →','Left stick'],['Accelerate','W / ↑','RT'],['Brake','S / ↓','LT'],['Camera','C','Y'],['Restart','R','X'],['Pause','Esc / P','Menu'],['Select','Enter','A'],['Back','Esc','B']].map(row=>'<tr>'+row.map(s=>'<td>'+s+'</td>').join('')+'</tr>').join('')+
- '</table><p class="hint">Brake before turn-in. Tap the steering keys for small corrections. Stay inside the kerbs and cross all 30 gates in order. An invalid lap stays untimed until you cross the line or restart. M toggles music. Hold V for the front view.</p>'+button('Back',back,'Esc')
+ '</table><p class="hint">Brake before turn-in. Tap the steering keys for small corrections. Stay inside the kerbs and cross all 30 gates in order. An invalid lap stays untimed until you cross the line or restart. M toggles music. Hold V for the front view. In duels, press P or Esc twice to leave. Touch players can tap the camera and leave controls.</p>'+button('Back',back,'Esc')
  }
  panel.innerHTML=html;
  if($('track')){let el=$('track');el.textContent='♫   '+musicTitle;el.tabIndex=0;el.setAttribute('role','button');el.onclick=pickSong}
@@ -1526,6 +1534,7 @@ function drawHUD(a){
  let target=guide[floor(a.s/ds)];
  if(!a.invalid&&a.v>target+1.5&&target<82&&a.t>1)msg='BRAKE';
  if(session&&msg!=='BRAKE')msg='';
+ if(!session&&!a.t&&matchMedia('(pointer:coarse)').matches)msg='HOLD GAS TO START';
  if(msg){
  let bw=msg==='BRAKE'?135:max(248,msg.length*12+32),warn=msg==='BRAKE'||a.invalid;
  rect(w/2-bw/2,52,bw,43,warn?'#c72f1cf5':ink);textAt(msg,w/2,80,18,warn?white:warm,'center',true)

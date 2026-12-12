@@ -4,6 +4,8 @@
 
 Race a Yangwang U9 Xtreme on a fictional 3.32 km circuit inspired by South Africa’s Eastern Cape. This is an independent fan-made game.
 
+![Online duel starting grid](Sunbreak-Online.jpg)
+
 ## Online duel
 1. Open Online Duel and choose Host Race. Copy the invite link and privately send it to one friend. Stay on the page.
 2. Your friend opens the link in a modern browser on another device and selects Join Race. They can also paste the full link into Online Duel.
